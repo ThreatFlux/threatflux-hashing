@@ -18,7 +18,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  RUST_STABLE: 1.100.0
+  RUST_STABLE: 1.100.1
 
 jobs:
   supply-chain:
@@ -37,9 +37,9 @@ jobs:
           toolchain: ${{ env.RUST_STABLE }}
 
       - name: Install security tools
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
-          tool: cargo-deny@0.20.2
+          tool: cargo-deny@0.22.3
 
       - name: Install cargo-audit from locked registry sources
         run: cargo install --locked --version 0.23.0 cargo-audit
@@ -67,9 +67,9 @@ jobs:
           toolchain: ${{ env.RUST_STABLE }}
 
       - name: Install cargo-semver-checks
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
-          tool: cargo-semver-checks@0.51.0
+          tool: cargo-semver-checks@0.52.0
 
       - name: Check public API compatibility
         run: cargo semver-checks check-release --all-features

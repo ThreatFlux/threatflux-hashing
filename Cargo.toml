@@ -14,9 +14,9 @@ categories = ["cryptography", "filesystem", "asynchronous"]
 readme = "README.md"
 
 [dependencies]
-blake3 = "1.8.7"
+blake3 = "1.8.9"
 md-5 = "0.11.0"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 tokio = { version = "1.54.1", features = ["rt", "macros", "fs", "sync"] }
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 thiserror = "2.0.21"
@@ -27,7 +27,7 @@ tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["full"] }
 criterion = { version = "0.8.2", features = ["html_reports"] }
 hex = "0.4.3"
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 pretty_assertions = "1.4.1"
 
 [features]
