@@ -37,7 +37,7 @@ jobs:
           toolchain: ${{ env.RUST_STABLE }}
 
       - name: Install security tools
-        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-deny@0.22.3
 
@@ -67,7 +67,7 @@ jobs:
           toolchain: ${{ env.RUST_STABLE }}
 
       - name: Install cargo-semver-checks
-        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-semver-checks@0.52.0
 
