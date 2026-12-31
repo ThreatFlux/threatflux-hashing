@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `calculate_all_hashes_with_config` rejects a `buffer_size` of zero with
   `HashError::Io` of kind `InvalidInput`. It used to return the digests of an
   empty file, whatever the file held.
+- `calculate_all_hashes_with_config` rejects a `max_concurrent_operations` of
+  zero in the same way. As the first call of a process, it made every hashing
+  call wait forever.
 
 ## [1.7.1] - 2026-10-06
 

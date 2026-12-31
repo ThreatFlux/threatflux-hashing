@@ -37,8 +37,9 @@ pub struct HashConfig {
     pub algorithms: HashAlgorithms,
     /// Read buffer size in bytes, for each algorithm; must not be zero
     pub buffer_size: usize,
-    /// Number of files hashed at the same time. The limit is shared by the whole
-    /// process and fixed by the first hashing call; later values are ignored.
+    /// Number of files hashed at the same time; must not be zero. The limit is
+    /// shared by the whole process and fixed by the first hashing call with a
+    /// valid configuration; later values are ignored.
     pub max_concurrent_operations: usize,
 }
 
@@ -105,15 +106,27 @@ pub struct Hashes {
 /// # Errors
 ///
 /// Returns [`HashError::Io`] when any enabled algorithm cannot open or read the
-/// file. The digests of the other algorithms are then discarded. A zero
-/// `buffer_size` is also a [`HashError::Io`], of kind [`ErrorKind::InvalidInput`].
+/// file. The digests of the other algorithms are then discarded. With every
+/// algorithm disabled the file is not opened, so a missing file is not an error.
+///
+/// A zero `buffer_size` or `max_concurrent_operations` is also a
+/// [`HashError::Io`], of kind [`ErrorKind::InvalidInput`].
 pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) -> Result<Hashes> {
     // A read into an empty buffer returns 0, which looks like the end of the file.
-    if config.buffer_size == 0 {
-        return Err(HashError::Io(Error::new(
-            ErrorKind::InvalidInput,
-            "buffer_size must not be zero",
-        )));
+    // Without permits, this and every later call in the process would wait forever.
+    for (name, value) in [
+        ("buffer_size", config.buffer_size),
+        (
+            "max_concurrent_operations",
+            config.max_concurrent_operations,
+        ),
+    ] {
+        if value == 0 {
+            return Err(HashError::Io(Error::new(
+                ErrorKind::InvalidInput,
+                format!("{name} must not be zero"),
+            )));
+        }
     }
 
     let path_buf = path.to_path_buf();

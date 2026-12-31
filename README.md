@@ -92,10 +92,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 |-------|---------|---------|
 | `algorithms` | all four | Algorithms to run; the others are `None` in the result |
 | `buffer_size` | 8192 | Read buffer in bytes for each algorithm; must not be zero |
-| `max_concurrent_operations` | 10 | Files hashed at the same time |
+| `max_concurrent_operations` | 10 | Files hashed at the same time; must not be zero |
 
 The concurrency limit is shared by the whole process and is fixed by the first
-hashing call. Later calls keep that limit, whatever their configuration says.
+hashing call with a valid configuration. Later calls keep that limit, whatever
+their configuration says.
 
 ### Single Hash Calculation
 
@@ -163,7 +164,8 @@ Digests are lowercase hexadecimal strings.
 
 ## Error Handling
 
-Every function returns `HashError::Io` when it cannot open or read the file:
+Every function returns `HashError::Io` when an enabled algorithm cannot open or
+read the file:
 
 ```rust
 use threatflux_hashing::{calculate_all_hashes, HashError};
@@ -181,7 +183,9 @@ async fn main() {
 
 `calculate_all_hashes_with_config` returns no digests if any enabled algorithm
 fails. After a success, a digest is `None` only when its algorithm was disabled.
-A zero `buffer_size` returns `HashError::Io` with the kind `InvalidInput`.
+With every algorithm disabled the file is not opened, so a missing file is not an
+error. A zero `buffer_size` or `max_concurrent_operations` returns
+`HashError::Io` with the kind `InvalidInput`.
 
 ## Cargo features
 

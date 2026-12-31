@@ -52,7 +52,8 @@
 //!
 //! ## Read errors
 //!
-//! Every function returns [`HashError::Io`] when it cannot open or read the file.
+//! Every function returns [`HashError::Io`] when an enabled algorithm cannot open
+//! or read the file.
 //! A digest is `None` in [`Hashes`] only when its algorithm was disabled.
 
 pub mod error;
