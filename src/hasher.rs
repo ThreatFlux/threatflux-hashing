@@ -39,7 +39,9 @@ fn invalid_input(message: String) -> HashError {
 pub struct HashConfig {
     /// Algorithms to calculate
     pub algorithms: HashAlgorithms,
-    /// Read buffer size in bytes, for each algorithm; must not be zero
+    /// Read buffer size in bytes, for each algorithm, from 1 to [`isize::MAX`],
+    /// the most that a buffer can hold. A size that the system has no memory for
+    /// is an error when the file is read.
     pub buffer_size: usize,
     /// Number of files hashed at the same time, from 1 to
     /// [`Semaphore::MAX_PERMITS`]. The limit is shared by the whole process and
@@ -114,13 +116,18 @@ pub struct Hashes {
 /// file. The digests of the other algorithms are then discarded. With every
 /// algorithm disabled the file is not opened, so a missing file is not an error.
 ///
-/// A zero `buffer_size`, or a `max_concurrent_operations` that is zero or above
-/// [`Semaphore::MAX_PERMITS`], is also a [`HashError::Io`], of kind
-/// [`ErrorKind::InvalidInput`].
+/// A `buffer_size` that is zero or above [`isize::MAX`], or a
+/// `max_concurrent_operations` that is zero or above [`Semaphore::MAX_PERMITS`],
+/// is also a [`HashError::Io`], of kind [`ErrorKind::InvalidInput`]. Its kind is
+/// [`ErrorKind::OutOfMemory`] if the system has no memory for the buffer.
 pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) -> Result<Hashes> {
-    // A read into an empty buffer returns 0, which looks like the end of the file.
-    if config.buffer_size == 0 {
-        return Err(invalid_input("buffer_size must not be zero".to_string()));
+    // A read into an empty buffer returns 0, which looks like the end of the file,
+    // and no allocation can be larger than the maximum.
+    if !(1..=isize::MAX.unsigned_abs()).contains(&config.buffer_size) {
+        return Err(invalid_input(format!(
+            "buffer_size must be from 1 to {}",
+            isize::MAX
+        )));
     }
     // Without permits, this and every later call in the process would wait forever,
     // and the semaphore panics when it gets more than its maximum.
@@ -217,11 +224,22 @@ pub async fn calculate_md5(path: &Path) -> Result<String> {
     task::spawn_blocking(move || calculate_md5_sync(&path_buf, 8192)).await?
 }
 
+/// A buffer of zeros. Unlike `vec!`, this returns an error when there is not enough
+/// memory, instead of ending the process.
+fn read_buffer(size: usize) -> Result<Vec<u8>> {
+    let mut buffer = Vec::new();
+    buffer
+        .try_reserve_exact(size)
+        .map_err(|error| Error::new(ErrorKind::OutOfMemory, error))?;
+    buffer.resize(size, 0);
+    Ok(buffer)
+}
+
 fn calculate_md5_sync(path: &Path, buffer_size: usize) -> Result<String> {
     let file = File::open(path)?;
     let mut reader = BufReader::new(file);
     let mut hasher = Md5::new();
-    let mut buffer = vec![0; buffer_size];
+    let mut buffer = read_buffer(buffer_size)?;
 
     loop {
         let count = reader.read(&mut buffer)?;
@@ -240,7 +258,7 @@ fn calculate_sha256(path: &Path, buffer_size: usize) -> Result<String> {
     let file = File::open(path)?;
     let mut reader = BufReader::new(file);
     let mut hasher = Sha256::new();
-    let mut buffer = vec![0; buffer_size];
+    let mut buffer = read_buffer(buffer_size)?;
 
     loop {
         let count = reader.read(&mut buffer)?;
@@ -259,7 +277,7 @@ fn calculate_sha512(path: &Path, buffer_size: usize) -> Result<String> {
     let file = File::open(path)?;
     let mut reader = BufReader::new(file);
     let mut hasher = Sha512::new();
-    let mut buffer = vec![0; buffer_size];
+    let mut buffer = read_buffer(buffer_size)?;
 
     loop {
         let count = reader.read(&mut buffer)?;
@@ -278,7 +296,7 @@ fn calculate_blake3(path: &Path, buffer_size: usize) -> Result<String> {
     let file = File::open(path)?;
     let mut reader = BufReader::new(file);
     let mut hasher = Blake3Hasher::new();
-    let mut buffer = vec![0; buffer_size];
+    let mut buffer = read_buffer(buffer_size)?;
 
     loop {
         let count = reader.read(&mut buffer)?;
@@ -473,6 +491,23 @@ mod tests {
                 "unexpected result for algorithm {enabled}: {result:?}"
             );
         }
+    }
+
+    // 2 GiB, the most on a 32-bit system, can be available
+    #[cfg(target_pointer_width = "64")]
+    #[tokio::test]
+    async fn test_buffer_without_memory_is_an_error() {
+        let (_temp_dir, file_path) = create_test_file(b"not empty").unwrap();
+        let config = HashConfig {
+            buffer_size: isize::MAX.unsigned_abs(),
+            ..Default::default()
+        };
+
+        let result = calculate_all_hashes_with_config(&file_path, &config).await;
+        assert!(
+            matches!(&result, Err(HashError::Io(e)) if e.kind() == ErrorKind::OutOfMemory),
+            "unexpected result: {result:?}"
+        );
     }
 
     #[tokio::test]

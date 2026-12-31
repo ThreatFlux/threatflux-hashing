@@ -91,7 +91,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 | Field | Default | Meaning |
 |-------|---------|---------|
 | `algorithms` | all four | Algorithms to run; the others are `None` in the result |
-| `buffer_size` | 8192 | Read buffer in bytes for each algorithm; must not be zero |
+| `buffer_size` | 8192 | Read buffer in bytes for each algorithm, from 1 to `isize::MAX` |
 | `max_concurrent_operations` | 10 | Files hashed at the same time, from 1 to `tokio::sync::Semaphore::MAX_PERMITS` |
 
 The concurrency limit is shared by the whole process and is fixed by the first
@@ -185,8 +185,9 @@ async fn main() {
 `calculate_all_hashes_with_config` returns no digests if any enabled algorithm
 fails. After a success, a digest is `None` only when its algorithm was disabled.
 With every algorithm disabled the file is not opened, so a missing file is not an
-error. A zero `buffer_size` and a `max_concurrent_operations` outside its range
-return `HashError::Io` with the kind `InvalidInput`.
+error. A `buffer_size` or `max_concurrent_operations` outside its range returns
+`HashError::Io` with the kind `InvalidInput`, and a buffer that the system has no
+memory for returns it with the kind `OutOfMemory`.
 
 ## Cargo features
 

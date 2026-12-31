@@ -16,7 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead.
 - `calculate_all_hashes_with_config` rejects a `buffer_size` of zero with
   `HashError::Io` of kind `InvalidInput`. It used to return the digests of an
-  empty file, whatever the file held.
+  empty file, whatever the file held. A size above `isize::MAX` is rejected in the
+  same way; it caused a panic in the hashing task and still fixed the concurrency
+  limit of the process. A buffer that the system has no memory for is a
+  `HashError::Io` of kind `OutOfMemory`, and no longer ends the process.
 - `calculate_all_hashes_with_config` rejects a `max_concurrent_operations` of
   zero, or above `tokio::sync::Semaphore::MAX_PERMITS`, in the same way. In the
   first call of a process, zero made every hashing call wait forever, and a
