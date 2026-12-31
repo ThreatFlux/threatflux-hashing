@@ -40,8 +40,9 @@ pub struct HashConfig {
     /// Algorithms to calculate
     pub algorithms: HashAlgorithms,
     /// Read buffer size in bytes, for each algorithm, from 1 to [`isize::MAX`],
-    /// the most that a buffer can hold. A size that the system has no memory for
-    /// is an error when the file is read.
+    /// the most that a buffer can hold. If reserving that much memory fails, the
+    /// hashing call returns an error. A system that grants more memory than it has
+    /// can end the process when it uses the buffer.
     pub buffer_size: usize,
     /// Number of files hashed at the same time, from 1 to
     /// [`Semaphore::MAX_PERMITS`]. The limit is shared by the whole process and
@@ -119,7 +120,9 @@ pub struct Hashes {
 /// A `buffer_size` that is zero or above [`isize::MAX`], or a
 /// `max_concurrent_operations` that is zero or above [`Semaphore::MAX_PERMITS`],
 /// is also a [`HashError::Io`], of kind [`ErrorKind::InvalidInput`]. Its kind is
-/// [`ErrorKind::OutOfMemory`] if the system has no memory for the buffer.
+/// [`ErrorKind::OutOfMemory`] if reserving the memory for the buffer fails. A system
+/// that grants more memory than it has can still end the process when it uses the
+/// buffer.
 pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) -> Result<Hashes> {
     // A read into an empty buffer returns 0, which looks like the end of the file,
     // and no allocation can be larger than the maximum.
@@ -224,8 +227,9 @@ pub async fn calculate_md5(path: &Path) -> Result<String> {
     task::spawn_blocking(move || calculate_md5_sync(&path_buf, 8192)).await?
 }
 
-/// A buffer of zeros. Unlike `vec!`, this returns an error when there is not enough
-/// memory, instead of ending the process.
+/// A buffer of zeros. Unlike `vec!`, this returns an error when the reservation of its
+/// memory fails. Filling it can still end the process on a system that grants more
+/// memory than it has.
 fn read_buffer(size: usize) -> Result<Vec<u8>> {
     let mut buffer = Vec::new();
     buffer

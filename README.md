@@ -186,8 +186,10 @@ async fn main() {
 fails. After a success, a digest is `None` only when its algorithm was disabled.
 With every algorithm disabled the file is not opened, so a missing file is not an
 error. A `buffer_size` or `max_concurrent_operations` outside its range returns
-`HashError::Io` with the kind `InvalidInput`, and a buffer that the system has no
-memory for returns it with the kind `OutOfMemory`.
+`HashError::Io` with the kind `InvalidInput`. If reserving the memory for a buffer
+fails, the kind is `OutOfMemory`. Some systems grant more memory than they have, and
+can end the process when it uses the buffer, so keep `buffer_size` well below the
+memory that is free.
 
 ## Cargo features
 
