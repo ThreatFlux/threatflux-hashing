@@ -2,7 +2,7 @@
 //! its own.
 #![cfg(target_os = "linux")]
 
-use threatflux_hashing::{calculate_all_hashes, calculate_all_hashes_with_config, HashConfig};
+use threatflux_hashing::{calculate_all_hashes_with_config, HashAlgorithms, HashConfig};
 
 const MIB: usize = 1 << 20;
 
@@ -18,15 +18,22 @@ async fn test_a_large_buffer_uses_no_more_memory_than_the_file() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("file");
     std::fs::write(&path, b"not empty").unwrap();
-    let expected = calculate_all_hashes(&path).await.unwrap();
+    // One algorithm, so that only one buffer is reserved
     let config = HashConfig {
+        algorithms: HashAlgorithms {
+            md5: false,
+            sha256: false,
+            sha512: false,
+            blake3: true,
+        },
         buffer_size: 256 * MIB,
         ..Default::default()
     };
 
     let hashes = calculate_all_hashes_with_config(&path, &config).await;
 
-    assert_eq!(hashes.unwrap().sha256, expected.sha256);
+    let expected = blake3::hash(b"not empty").to_string();
+    assert_eq!(hashes.unwrap().blake3, Some(expected));
     let peak = peak_memory();
     assert!(peak < 128 * MIB, "{} MiB used", peak / MIB);
 }

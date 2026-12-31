@@ -231,14 +231,15 @@ pub async fn calculate_md5(path: &Path) -> Result<String> {
 /// Read a file in chunks of `buffer_size` bytes and pass each one to `update`.
 ///
 /// An error is returned when the reservation of the memory for the buffer fails, unlike
-/// with `vec!`, which ends the process. The buffer is not filled with zeros first: that
-/// would use all of its memory, however small the file is.
+/// with `vec!`, which ends the process. That error needs no memory itself. The buffer is
+/// not filled with zeros first: that would use all of its memory, however small the file
+/// is.
 fn read_chunks(path: &Path, buffer_size: usize, mut update: impl FnMut(&[u8])) -> Result<()> {
     let mut reader = BufReader::new(File::open(path)?);
     let mut buffer = Vec::new();
     buffer
         .try_reserve_exact(buffer_size)
-        .map_err(|error| Error::new(ErrorKind::OutOfMemory, error))?;
+        .map_err(|_| Error::from(ErrorKind::OutOfMemory))?;
     let limit = u64::try_from(buffer_size).unwrap_or(u64::MAX);
 
     loop {
