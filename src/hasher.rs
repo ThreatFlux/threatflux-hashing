@@ -30,6 +30,10 @@ fn get_hash_semaphore(max_concurrent: usize) -> &'static Arc<Semaphore> {
     HASH_SEMAPHORE.get_or_init(|| Arc::new(Semaphore::new(max_concurrent)))
 }
 
+fn invalid_input(message: String) -> HashError {
+    HashError::Io(Error::new(ErrorKind::InvalidInput, message))
+}
+
 /// Configuration for hash operations
 #[derive(Debug, Clone)]
 pub struct HashConfig {
@@ -37,9 +41,10 @@ pub struct HashConfig {
     pub algorithms: HashAlgorithms,
     /// Read buffer size in bytes, for each algorithm; must not be zero
     pub buffer_size: usize,
-    /// Number of files hashed at the same time; must not be zero. The limit is
-    /// shared by the whole process and fixed by the first hashing call with a
-    /// valid configuration; later values are ignored.
+    /// Number of files hashed at the same time, from 1 to
+    /// [`Semaphore::MAX_PERMITS`]. The limit is shared by the whole process and
+    /// fixed by the first hashing call with a valid configuration; later valid
+    /// values are ignored.
     pub max_concurrent_operations: usize,
 }
 
@@ -109,24 +114,21 @@ pub struct Hashes {
 /// file. The digests of the other algorithms are then discarded. With every
 /// algorithm disabled the file is not opened, so a missing file is not an error.
 ///
-/// A zero `buffer_size` or `max_concurrent_operations` is also a
-/// [`HashError::Io`], of kind [`ErrorKind::InvalidInput`].
+/// A zero `buffer_size`, or a `max_concurrent_operations` that is zero or above
+/// [`Semaphore::MAX_PERMITS`], is also a [`HashError::Io`], of kind
+/// [`ErrorKind::InvalidInput`].
 pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) -> Result<Hashes> {
     // A read into an empty buffer returns 0, which looks like the end of the file.
-    // Without permits, this and every later call in the process would wait forever.
-    for (name, value) in [
-        ("buffer_size", config.buffer_size),
-        (
-            "max_concurrent_operations",
-            config.max_concurrent_operations,
-        ),
-    ] {
-        if value == 0 {
-            return Err(HashError::Io(Error::new(
-                ErrorKind::InvalidInput,
-                format!("{name} must not be zero"),
-            )));
-        }
+    if config.buffer_size == 0 {
+        return Err(invalid_input("buffer_size must not be zero".to_string()));
+    }
+    // Without permits, this and every later call in the process would wait forever,
+    // and the semaphore panics when it gets more than its maximum.
+    if !(1..=Semaphore::MAX_PERMITS).contains(&config.max_concurrent_operations) {
+        return Err(invalid_input(format!(
+            "max_concurrent_operations must be from 1 to {}",
+            Semaphore::MAX_PERMITS
+        )));
     }
 
     let path_buf = path.to_path_buf();
