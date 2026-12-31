@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Ok` with the affected digests set to `None`, the same as for a disabled
   algorithm. Code that treated `None` as "unreadable" must handle the error
   instead.
+- `calculate_all_hashes_with_config` rejects a `buffer_size` of zero with
+  `HashError::Io` of kind `InvalidInput`. It used to return the digests of an
+  empty file, whatever the file held.
 
 ## [1.7.1] - 2026-10-06
 

@@ -3,7 +3,7 @@ use blake3::Hasher as Blake3Hasher;
 use md5::{Digest, Md5};
 use sha2::{Sha256, Sha512};
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Error, ErrorKind, Read};
 use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -105,8 +105,17 @@ pub struct Hashes {
 /// # Errors
 ///
 /// Returns [`HashError::Io`] when any enabled algorithm cannot open or read the
-/// file. The digests of the other algorithms are then discarded.
+/// file. The digests of the other algorithms are then discarded. A zero
+/// `buffer_size` is also a [`HashError::Io`], of kind [`ErrorKind::InvalidInput`].
 pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) -> Result<Hashes> {
+    // A read into an empty buffer returns 0, which looks like the end of the file.
+    if config.buffer_size == 0 {
+        return Err(HashError::Io(Error::new(
+            ErrorKind::InvalidInput,
+            "buffer_size must not be zero",
+        )));
+    }
+
     let path_buf = path.to_path_buf();
     let semaphore = get_hash_semaphore(config.max_concurrent_operations);
 
@@ -273,7 +282,7 @@ fn calculate_blake3(path: &Path, buffer_size: usize) -> Result<String> {
 mod tests {
     use super::*;
     use std::fs;
-    use std::io::{ErrorKind, Write};
+    use std::io::Write;
     use tempfile::TempDir;
 
     fn create_test_file(content: &[u8]) -> Result<(TempDir, std::path::PathBuf)> {
@@ -449,6 +458,21 @@ mod tests {
                 "unexpected result for algorithm {enabled}: {result:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn test_zero_buffer_size_is_an_error() {
+        let (_temp_dir, file_path) = create_test_file(b"not empty").unwrap();
+        let config = HashConfig {
+            buffer_size: 0,
+            ..Default::default()
+        };
+
+        let result = calculate_all_hashes_with_config(&file_path, &config).await;
+        assert!(
+            matches!(&result, Err(HashError::Io(e)) if e.kind() == ErrorKind::InvalidInput),
+            "unexpected result: {result:?}"
+        );
     }
 
     #[tokio::test]

@@ -181,6 +181,7 @@ async fn main() {
 
 `calculate_all_hashes_with_config` returns no digests if any enabled algorithm
 fails. After a success, a digest is `None` only when its algorithm was disabled.
+A zero `buffer_size` returns `HashError::Io` with the kind `InvalidInput`.
 
 ## Cargo features
 
