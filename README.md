@@ -94,9 +94,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `buffer_size` | 8192 | Read buffer in bytes for each algorithm, from 1 to `isize::MAX` |
 | `max_concurrent_operations` | 10 | Files hashed at the same time, from 1 to `tokio::sync::Semaphore::MAX_PERMITS` |
 
-The concurrency limit is shared by the whole process and is fixed by the first
-hashing call with a valid configuration. Later calls keep that limit, whatever
-valid limit their configuration has. The largest value is about 2.3 × 10^18 on
+The concurrency limit is shared by the whole process and is fixed by its first
+hashing call. `calculate_all_hashes` and `calculate_md5` take no configuration, so
+if one of them is first, the limit is 10. For another limit, make the call with your
+configuration first: later calls keep the limit, whatever valid value they have. A
+call with an invalid configuration returns an error and fixes nothing. The largest value is about 2.3 × 10^18 on
 64-bit and 536,870,911 on 32-bit platforms. A call that you drop before it ends, as
 after a timeout, still counts until its file is read.
 
@@ -151,7 +153,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 1. **Buffer size**: Try a larger buffer (16KB-64KB) for large files, and measure it with the `buffer_sizes` benchmark
 2. **Algorithm selection**: Each enabled algorithm reads the whole file again, so skip the ones you do not need
-3. **Concurrency**: Set `max_concurrent_operations` in the first hashing call to suit your storage
+3. **Concurrency**: Set `max_concurrent_operations` in the first hashing call, before any `calculate_all_hashes` or `calculate_md5`, to suit your storage
 
 ## Supported Algorithms
 

@@ -47,9 +47,11 @@ pub struct HashConfig {
     pub buffer_size: usize,
     /// Number of files hashed at the same time, from 1 to
     /// [`Semaphore::MAX_PERMITS`]. The limit is shared by the whole process and
-    /// fixed by the first hashing call with a valid configuration; later valid
-    /// values are ignored. A call that is dropped, as after a timeout, counts until
-    /// its file is read.
+    /// fixed by its first hashing call. [`calculate_all_hashes`] and
+    /// [`calculate_md5`] take no configuration and fix it at 10, so for another
+    /// limit make the call with your configuration first; later valid values are
+    /// ignored. A call that is dropped, as after a timeout, counts until its file
+    /// is read.
     pub max_concurrent_operations: usize,
 }
 
