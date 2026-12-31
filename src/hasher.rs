@@ -48,7 +48,8 @@ pub struct HashConfig {
     /// Number of files hashed at the same time, from 1 to
     /// [`Semaphore::MAX_PERMITS`]. The limit is shared by the whole process and
     /// fixed by the first hashing call with a valid configuration; later valid
-    /// values are ignored.
+    /// values are ignored. A call that is dropped, as after a timeout, counts until
+    /// its file is read.
     pub max_concurrent_operations: usize,
 }
 
@@ -145,18 +146,22 @@ pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) 
     let path_buf = path.to_path_buf();
     let semaphore = get_hash_semaphore(config.max_concurrent_operations);
 
-    // Acquire permit to limit concurrent operations
-    let _permit = semaphore
+    // Acquire permit to limit concurrent operations. Each worker holds it until it has
+    // read the file, because workers go on when the caller drops this future.
+    let permit = semaphore
         .acquire()
         .await
         .map_err(|_| HashError::SemaphoreError)?;
+    let permit = Arc::new(permit);
 
     let mut tasks = Vec::new();
     let buffer_size = config.buffer_size;
 
     if config.algorithms.md5 {
         let path_clone = path_buf.clone();
+        let permit = Arc::clone(&permit);
         tasks.push(task::spawn_blocking(move || {
+            let _permit = permit;
             calculate_md5_sync(&path_clone, buffer_size).map(Some)
         }));
     } else {
@@ -165,7 +170,9 @@ pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) 
 
     if config.algorithms.sha256 {
         let path_clone = path_buf.clone();
+        let permit = Arc::clone(&permit);
         tasks.push(task::spawn_blocking(move || {
+            let _permit = permit;
             calculate_sha256(&path_clone, buffer_size).map(Some)
         }));
     } else {
@@ -174,7 +181,9 @@ pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) 
 
     if config.algorithms.sha512 {
         let path_clone = path_buf.clone();
+        let permit = Arc::clone(&permit);
         tasks.push(task::spawn_blocking(move || {
+            let _permit = permit;
             calculate_sha512(&path_clone, buffer_size).map(Some)
         }));
     } else {
@@ -183,7 +192,9 @@ pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) 
 
     if config.algorithms.blake3 {
         let path_clone = path_buf.clone();
+        let permit = Arc::clone(&permit);
         tasks.push(task::spawn_blocking(move || {
+            let _permit = permit;
             calculate_blake3(&path_clone, buffer_size).map(Some)
         }));
     } else {
@@ -220,12 +231,17 @@ pub async fn calculate_all_hashes(path: &Path) -> Result<Hashes> {
 pub async fn calculate_md5(path: &Path) -> Result<String> {
     let path_buf = path.to_path_buf();
     let semaphore = get_hash_semaphore(10);
-    let _permit = semaphore
+    let permit = semaphore
         .acquire()
         .await
         .map_err(|_| HashError::SemaphoreError)?;
 
-    task::spawn_blocking(move || calculate_md5_sync(&path_buf, 8192)).await?
+    task::spawn_blocking(move || {
+        // Held until the file is read, also when the caller drops this future
+        let _permit = permit;
+        calculate_md5_sync(&path_buf, 8192)
+    })
+    .await?
 }
 
 /// Read a file in chunks of `buffer_size` bytes and pass each one to `update`.

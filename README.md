@@ -97,7 +97,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 The concurrency limit is shared by the whole process and is fixed by the first
 hashing call with a valid configuration. Later calls keep that limit, whatever
 valid limit their configuration has. The largest value is about 2.3 × 10^18 on
-64-bit and 536,870,911 on 32-bit platforms.
+64-bit and 536,870,911 on 32-bit platforms. A call that you drop before it ends, as
+after a timeout, still counts until its file is read.
 
 ### Single Hash Calculation
 
