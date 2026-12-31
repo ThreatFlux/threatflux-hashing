@@ -188,8 +188,8 @@ With every algorithm disabled the file is not opened, so a missing file is not a
 error. A `buffer_size` or `max_concurrent_operations` outside its range returns
 `HashError::Io` with the kind `InvalidInput`. If reserving the memory for a buffer
 fails, the kind is `OutOfMemory`. Some systems grant more memory than they have, and
-can end the process when it uses the buffer, so keep `buffer_size` well below the
-memory that is free.
+can end the process when a large file fills the buffer, so keep `buffer_size` well
+below the memory that is free. Each algorithm has a buffer of its own.
 
 ## Cargo features
 
