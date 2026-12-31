@@ -33,8 +33,12 @@ fn get_hash_semaphore(max_concurrent: usize) -> &'static Arc<Semaphore> {
 /// Configuration for hash operations
 #[derive(Debug, Clone)]
 pub struct HashConfig {
+    /// Algorithms to calculate
     pub algorithms: HashAlgorithms,
+    /// Read buffer size in bytes, for each algorithm; must not be zero
     pub buffer_size: usize,
+    /// Number of files hashed at the same time. The limit is shared by the whole
+    /// process and fixed by the first hashing call; later values are ignored.
     pub max_concurrent_operations: usize,
 }
 
@@ -58,7 +62,7 @@ impl HashAlgorithms {
         }
     }
 
-    /// Enable only the specified algorithms
+    /// Enable only MD5
     pub fn only_md5() -> Self {
         Self {
             md5: true,
@@ -79,7 +83,9 @@ impl Default for HashConfig {
     }
 }
 
-/// Contains the calculated hash values
+/// Contains the calculated hash values as lowercase hexadecimal strings.
+///
+/// A field is `None` when its algorithm was disabled or could not read the file.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Hashes {
@@ -94,6 +100,9 @@ pub struct Hashes {
 }
 
 /// Calculate all configured hashes for a file
+///
+/// Read errors are not returned: an algorithm that cannot read the file leaves
+/// its field in [`Hashes`] as `None`.
 pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) -> Result<Hashes> {
     let path_buf = path.to_path_buf();
     let semaphore = get_hash_semaphore(config.max_concurrent_operations);
@@ -162,6 +171,8 @@ pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) 
 }
 
 /// Calculate all hashes with default configuration
+///
+/// Read errors are reported as described for [`calculate_all_hashes_with_config`].
 pub async fn calculate_all_hashes(path: &Path) -> Result<Hashes> {
     let config = HashConfig::default();
     calculate_all_hashes_with_config(path, &config).await

@@ -22,7 +22,7 @@ of sensitive data is itself sensitive.
 
 1. Fork the repository and create a branch from `main`.
 2. Make one focused change with tests and documentation.
-3. Run the checks described in [`DEVELOPMENT.md`](DEVELOPMENT.md).
+3. Run the [local checks](#local-checks).
 4. Review the diff for generated files, credentials, and unrelated edits.
 5. Open a pull request explaining the problem, approach, compatibility impact,
    and validation performed.
@@ -32,15 +32,38 @@ Use clear commit messages written in the imperative mood. Commit subjects follow
 release automation derives the next version from them: `fix:` produces a patch,
 `feat:` a minor, and a `!` suffix or `BREAKING CHANGE:` trailer a major release.
 
+## Development setup
+
+`rust-toolchain.toml` pins the development compiler, with clippy and rustfmt.
+The minimum supported Rust version is `rust-version` in `Cargo.toml` (1.95.0),
+and CI checks the crate against it.
+
+`./setup-dev-tools.sh --skip-system-deps` installs cargo-audit, cargo-deny,
+cargo-outdated and cargo-semver-checks, and copies `pre-commit-template` to
+`.git/hooks/pre-commit`. Add `--skip-precommit` to leave your hooks alone. The
+system packages the script can install (capstone and pkg-config) are for other
+ThreatFlux repositories; this crate does not need them.
+
+The hook runs formatting, Clippy, tests, `cargo deny check` and a build, and
+rejects staged files over 10MB, `TODO`-style markers in staged Rust files and
+likely secrets. Audit and documentation problems only warn.
+
 ## Local checks
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all-features
-cargo test --no-default-features
-cargo bench            # optional, benchmarks are not part of CI gating
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo clippy --all-targets --no-default-features --locked -- -D warnings
+cargo test --all-features --locked
+cargo test --no-default-features --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps --locked
+cargo audit --deny warnings
+cargo deny check
+cargo bench            # optional, CI does not run benchmarks
 ```
+
+CI also checks the feature powerset with cargo-hack, public API compatibility
+with cargo-semver-checks on pull requests, and tests on macOS and Windows.
 
 ## Pull-request checklist
 
