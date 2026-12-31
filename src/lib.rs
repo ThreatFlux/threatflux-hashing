@@ -52,9 +52,8 @@
 //!
 //! ## Read errors
 //!
-//! [`calculate_md5`] returns [`HashError::Io`] when it cannot read the file.
-//! [`calculate_all_hashes`] and [`calculate_all_hashes_with_config`] leave the
-//! affected digest as `None` instead of returning an error.
+//! Every function returns [`HashError::Io`] when it cannot open or read the file.
+//! A digest is `None` in [`Hashes`] only when its algorithm was disabled.
 
 pub mod error;
 pub mod hasher;

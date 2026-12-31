@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `calculate_all_hashes` and `calculate_all_hashes_with_config` return
+  `HashError::Io` when the file cannot be opened or read. They used to return
+  `Ok` with the affected digests set to `None`, the same as for a disabled
+  algorithm. Code that treated `None` as "unreadable" must handle the error
+  instead.
+
 ## [1.7.1] - 2026-10-06
 
 ### Changed

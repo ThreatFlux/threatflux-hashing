@@ -85,7 +85,8 @@ impl Default for HashConfig {
 
 /// Contains the calculated hash values as lowercase hexadecimal strings.
 ///
-/// A field is `None` when its algorithm was disabled or could not read the file.
+/// The multi-hash functions leave a field `None` only when its algorithm was
+/// disabled.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Hashes {
@@ -101,8 +102,10 @@ pub struct Hashes {
 
 /// Calculate all configured hashes for a file
 ///
-/// Read errors are not returned: an algorithm that cannot read the file leaves
-/// its field in [`Hashes`] as `None`.
+/// # Errors
+///
+/// Returns [`HashError::Io`] when any enabled algorithm cannot open or read the
+/// file. The digests of the other algorithms are then discarded.
 pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) -> Result<Hashes> {
     let path_buf = path.to_path_buf();
     let semaphore = get_hash_semaphore(config.max_concurrent_operations);
@@ -152,27 +155,27 @@ pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) 
         tasks.push(task::spawn_blocking(|| Ok(None)));
     }
 
-    let results: Vec<_> = futures::future::try_join_all(tasks).await?;
+    // The first failed algorithm, in the order above, decides the error.
+    let mut digests = futures::future::try_join_all(tasks)
+        .await?
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?
+        .into_iter();
 
+    // The fields are filled in the order the tasks were started.
     Ok(Hashes {
-        md5: results
-            .first()
-            .and_then(|r| r.as_ref().ok().and_then(|v| v.clone())),
-        sha256: results
-            .get(1)
-            .and_then(|r| r.as_ref().ok().and_then(|v| v.clone())),
-        sha512: results
-            .get(2)
-            .and_then(|r| r.as_ref().ok().and_then(|v| v.clone())),
-        blake3: results
-            .get(3)
-            .and_then(|r| r.as_ref().ok().and_then(|v| v.clone())),
+        md5: digests.next().flatten(),
+        sha256: digests.next().flatten(),
+        sha512: digests.next().flatten(),
+        blake3: digests.next().flatten(),
     })
 }
 
 /// Calculate all hashes with default configuration
 ///
-/// Read errors are reported as described for [`calculate_all_hashes_with_config`].
+/// # Errors
+///
+/// Returns [`HashError::Io`] when the file cannot be opened or read.
 pub async fn calculate_all_hashes(path: &Path) -> Result<Hashes> {
     let config = HashConfig::default();
     calculate_all_hashes_with_config(path, &config).await
@@ -270,7 +273,7 @@ fn calculate_blake3(path: &Path, buffer_size: usize) -> Result<String> {
 mod tests {
     use super::*;
     use std::fs;
-    use std::io::Write;
+    use std::io::{ErrorKind, Write};
     use tempfile::TempDir;
 
     fn create_test_file(content: &[u8]) -> Result<(TempDir, std::path::PathBuf)> {
@@ -410,6 +413,42 @@ mod tests {
 
         let result = calculate_blake3(path, 8192);
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_all_hashes_report_missing_file() {
+        let (temp_dir, _file_path) = create_test_file(b"content").unwrap();
+        let missing = temp_dir.path().join("missing");
+
+        let result = calculate_all_hashes(&missing).await;
+        assert!(
+            matches!(&result, Err(HashError::Io(e)) if e.kind() == ErrorKind::NotFound),
+            "unexpected result: {result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_each_algorithm_reports_read_errors() {
+        // Opening or reading a directory as a file fails on every platform.
+        let temp_dir = TempDir::new().unwrap();
+
+        for enabled in 0..4 {
+            let config = HashConfig {
+                algorithms: HashAlgorithms {
+                    md5: enabled == 0,
+                    sha256: enabled == 1,
+                    sha512: enabled == 2,
+                    blake3: enabled == 3,
+                },
+                ..Default::default()
+            };
+
+            let result = calculate_all_hashes_with_config(temp_dir.path(), &config).await;
+            assert!(
+                matches!(&result, Err(HashError::Io(_))),
+                "unexpected result for algorithm {enabled}: {result:?}"
+            );
+        }
     }
 
     #[tokio::test]

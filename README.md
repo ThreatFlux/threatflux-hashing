@@ -163,38 +163,24 @@ Digests are lowercase hexadecimal strings.
 
 ## Error Handling
 
-`calculate_md5` returns `HashError::Io` when it cannot read the file:
+Every function returns `HashError::Io` when it cannot open or read the file:
 
 ```rust
-use threatflux_hashing::{calculate_md5, HashError};
+use threatflux_hashing::{calculate_all_hashes, HashError};
 use std::path::Path;
 
 #[tokio::main]
 async fn main() {
-    match calculate_md5(Path::new("nonexistent.bin")).await {
-        Ok(md5) => println!("MD5: {}", md5),
+    match calculate_all_hashes(Path::new("nonexistent.bin")).await {
+        Ok(hashes) => println!("SHA256: {:?}", hashes.sha256),
         Err(HashError::Io(e)) => eprintln!("IO error: {}", e),
         Err(e) => eprintln!("Other error: {}", e),
     }
 }
 ```
 
-`calculate_all_hashes` and `calculate_all_hashes_with_config` do not return read
-errors. An algorithm that could not read the file is `None` in the result, so
-check that every digest you requested is present:
-
-```rust
-use threatflux_hashing::calculate_all_hashes;
-use std::path::Path;
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let hashes = calculate_all_hashes(Path::new("file.bin")).await?;
-    let sha256 = hashes.sha256.ok_or("could not read file.bin")?;
-    println!("SHA256: {}", sha256);
-    Ok(())
-}
-```
+`calculate_all_hashes_with_config` returns no digests if any enabled algorithm
+fails. After a success, a digest is `None` only when its algorithm was disabled.
 
 ## Cargo features
 
