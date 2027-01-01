@@ -3,7 +3,7 @@ use blake3::Hasher as Blake3Hasher;
 use md5::{Digest, Md5};
 use sha2::{Sha256, Sha512};
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Error, ErrorKind, Read};
 use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -30,11 +30,28 @@ fn get_hash_semaphore(max_concurrent: usize) -> &'static Arc<Semaphore> {
     HASH_SEMAPHORE.get_or_init(|| Arc::new(Semaphore::new(max_concurrent)))
 }
 
+fn invalid_input(message: String) -> HashError {
+    HashError::Io(Error::new(ErrorKind::InvalidInput, message))
+}
+
 /// Configuration for hash operations
 #[derive(Debug, Clone)]
 pub struct HashConfig {
+    /// Algorithms to calculate
     pub algorithms: HashAlgorithms,
+    /// Read buffer size in bytes, for each algorithm, from 1 to [`isize::MAX`],
+    /// the most that a buffer can hold. If reserving that much memory fails, the
+    /// hashing call returns an error. Only as much of it is used as the file has
+    /// bytes. A system that grants more memory than it has can end the process when
+    /// a large file fills the buffer.
     pub buffer_size: usize,
+    /// Number of files hashed at the same time, from 1 to
+    /// [`Semaphore::MAX_PERMITS`]. The limit is shared by the whole process and
+    /// fixed by its first hashing call. [`calculate_all_hashes`] and
+    /// [`calculate_md5`] take no configuration and fix it at 10, so for another
+    /// limit make the call with your configuration first; later valid values are
+    /// ignored. A call that is dropped, as after a timeout, counts until its file
+    /// is read.
     pub max_concurrent_operations: usize,
 }
 
@@ -58,7 +75,7 @@ impl HashAlgorithms {
         }
     }
 
-    /// Enable only the specified algorithms
+    /// Enable only MD5
     pub fn only_md5() -> Self {
         Self {
             md5: true,
@@ -79,7 +96,10 @@ impl Default for HashConfig {
     }
 }
 
-/// Contains the calculated hash values
+/// Contains the calculated hash values as lowercase hexadecimal strings.
+///
+/// The multi-hash functions leave a field `None` only when its algorithm was
+/// disabled.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Hashes {
@@ -94,22 +114,56 @@ pub struct Hashes {
 }
 
 /// Calculate all configured hashes for a file
+///
+/// # Errors
+///
+/// Returns [`HashError::Io`] when any enabled algorithm cannot open or read the
+/// file. The digests of the other algorithms are then discarded. With every
+/// algorithm disabled the file is not opened, so a missing file is not an error.
+///
+/// A `buffer_size` that is zero or above [`isize::MAX`], or a
+/// `max_concurrent_operations` that is zero or above [`Semaphore::MAX_PERMITS`],
+/// is also a [`HashError::Io`], of kind [`ErrorKind::InvalidInput`]. Its kind is
+/// [`ErrorKind::OutOfMemory`] if reserving the memory for the buffer fails. A system
+/// that grants more memory than it has can still end the process when a large file
+/// fills the buffer.
 pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) -> Result<Hashes> {
+    // A read into an empty buffer returns 0, which looks like the end of the file,
+    // and no allocation can be larger than the maximum.
+    if !(1..=isize::MAX.unsigned_abs()).contains(&config.buffer_size) {
+        return Err(invalid_input(format!(
+            "buffer_size must be from 1 to {}",
+            isize::MAX
+        )));
+    }
+    // Without permits, this and every later call in the process would wait forever,
+    // and the semaphore panics when it gets more than its maximum.
+    if !(1..=Semaphore::MAX_PERMITS).contains(&config.max_concurrent_operations) {
+        return Err(invalid_input(format!(
+            "max_concurrent_operations must be from 1 to {}",
+            Semaphore::MAX_PERMITS
+        )));
+    }
+
     let path_buf = path.to_path_buf();
     let semaphore = get_hash_semaphore(config.max_concurrent_operations);
 
-    // Acquire permit to limit concurrent operations
-    let _permit = semaphore
+    // Acquire permit to limit concurrent operations. Each worker holds it until it has
+    // read the file, because workers go on when the caller drops this future.
+    let permit = semaphore
         .acquire()
         .await
         .map_err(|_| HashError::SemaphoreError)?;
+    let permit = Arc::new(permit);
 
     let mut tasks = Vec::new();
     let buffer_size = config.buffer_size;
 
     if config.algorithms.md5 {
         let path_clone = path_buf.clone();
+        let permit = Arc::clone(&permit);
         tasks.push(task::spawn_blocking(move || {
+            let _permit = permit;
             calculate_md5_sync(&path_clone, buffer_size).map(Some)
         }));
     } else {
@@ -118,7 +172,9 @@ pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) 
 
     if config.algorithms.sha256 {
         let path_clone = path_buf.clone();
+        let permit = Arc::clone(&permit);
         tasks.push(task::spawn_blocking(move || {
+            let _permit = permit;
             calculate_sha256(&path_clone, buffer_size).map(Some)
         }));
     } else {
@@ -127,7 +183,9 @@ pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) 
 
     if config.algorithms.sha512 {
         let path_clone = path_buf.clone();
+        let permit = Arc::clone(&permit);
         tasks.push(task::spawn_blocking(move || {
+            let _permit = permit;
             calculate_sha512(&path_clone, buffer_size).map(Some)
         }));
     } else {
@@ -136,32 +194,36 @@ pub async fn calculate_all_hashes_with_config(path: &Path, config: &HashConfig) 
 
     if config.algorithms.blake3 {
         let path_clone = path_buf.clone();
+        let permit = Arc::clone(&permit);
         tasks.push(task::spawn_blocking(move || {
+            let _permit = permit;
             calculate_blake3(&path_clone, buffer_size).map(Some)
         }));
     } else {
         tasks.push(task::spawn_blocking(|| Ok(None)));
     }
 
-    let results: Vec<_> = futures::future::try_join_all(tasks).await?;
+    // The first failed algorithm, in the order above, decides the error.
+    let mut digests = futures::future::try_join_all(tasks)
+        .await?
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?
+        .into_iter();
 
+    // The fields are filled in the order the tasks were started.
     Ok(Hashes {
-        md5: results
-            .first()
-            .and_then(|r| r.as_ref().ok().and_then(|v| v.clone())),
-        sha256: results
-            .get(1)
-            .and_then(|r| r.as_ref().ok().and_then(|v| v.clone())),
-        sha512: results
-            .get(2)
-            .and_then(|r| r.as_ref().ok().and_then(|v| v.clone())),
-        blake3: results
-            .get(3)
-            .and_then(|r| r.as_ref().ok().and_then(|v| v.clone())),
+        md5: digests.next().flatten(),
+        sha256: digests.next().flatten(),
+        sha512: digests.next().flatten(),
+        blake3: digests.next().flatten(),
     })
 }
 
 /// Calculate all hashes with default configuration
+///
+/// # Errors
+///
+/// Returns [`HashError::Io`] when the file cannot be opened or read.
 pub async fn calculate_all_hashes(path: &Path) -> Result<Hashes> {
     let config = HashConfig::default();
     calculate_all_hashes_with_config(path, &config).await
@@ -171,87 +233,71 @@ pub async fn calculate_all_hashes(path: &Path) -> Result<Hashes> {
 pub async fn calculate_md5(path: &Path) -> Result<String> {
     let path_buf = path.to_path_buf();
     let semaphore = get_hash_semaphore(10);
-    let _permit = semaphore
+    let permit = semaphore
         .acquire()
         .await
         .map_err(|_| HashError::SemaphoreError)?;
 
-    task::spawn_blocking(move || calculate_md5_sync(&path_buf, 8192)).await?
+    task::spawn_blocking(move || {
+        // Held until the file is read, also when the caller drops this future
+        let _permit = permit;
+        calculate_md5_sync(&path_buf, 8192)
+    })
+    .await?
+}
+
+/// Read a file in chunks of `buffer_size` bytes and pass each one to `update`.
+///
+/// An error is returned when the reservation of the memory for the buffer fails, unlike
+/// with `vec!`, which ends the process. That error needs no memory itself. The buffer is
+/// not filled with zeros first: that would use all of its memory, however small the file
+/// is.
+fn read_chunks(path: &Path, buffer_size: usize, mut update: impl FnMut(&[u8])) -> Result<()> {
+    let mut reader = BufReader::new(File::open(path)?);
+    let mut buffer = Vec::new();
+    buffer
+        .try_reserve_exact(buffer_size)
+        .map_err(|_| Error::from(ErrorKind::OutOfMemory))?;
+    let limit = u64::try_from(buffer_size).unwrap_or(u64::MAX);
+
+    loop {
+        buffer.clear();
+        if reader.by_ref().take(limit).read_to_end(&mut buffer)? == 0 {
+            return Ok(());
+        }
+        update(&buffer);
+    }
 }
 
 fn calculate_md5_sync(path: &Path, buffer_size: usize) -> Result<String> {
-    let file = File::open(path)?;
-    let mut reader = BufReader::new(file);
     let mut hasher = Md5::new();
-    let mut buffer = vec![0; buffer_size];
-
-    loop {
-        let count = reader.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        if let Some(slice) = buffer.get(..count) {
-            hasher.update(slice);
-        }
-    }
-
+    read_chunks(path, buffer_size, |chunk| {
+        hasher.update(chunk);
+    })?;
     Ok(encode_hex(&hasher.finalize()))
 }
 
 fn calculate_sha256(path: &Path, buffer_size: usize) -> Result<String> {
-    let file = File::open(path)?;
-    let mut reader = BufReader::new(file);
     let mut hasher = Sha256::new();
-    let mut buffer = vec![0; buffer_size];
-
-    loop {
-        let count = reader.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        if let Some(slice) = buffer.get(..count) {
-            hasher.update(slice);
-        }
-    }
-
+    read_chunks(path, buffer_size, |chunk| {
+        hasher.update(chunk);
+    })?;
     Ok(encode_hex(&hasher.finalize()))
 }
 
 fn calculate_sha512(path: &Path, buffer_size: usize) -> Result<String> {
-    let file = File::open(path)?;
-    let mut reader = BufReader::new(file);
     let mut hasher = Sha512::new();
-    let mut buffer = vec![0; buffer_size];
-
-    loop {
-        let count = reader.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        if let Some(slice) = buffer.get(..count) {
-            hasher.update(slice);
-        }
-    }
-
+    read_chunks(path, buffer_size, |chunk| {
+        hasher.update(chunk);
+    })?;
     Ok(encode_hex(&hasher.finalize()))
 }
 
 fn calculate_blake3(path: &Path, buffer_size: usize) -> Result<String> {
-    let file = File::open(path)?;
-    let mut reader = BufReader::new(file);
     let mut hasher = Blake3Hasher::new();
-    let mut buffer = vec![0; buffer_size];
-
-    loop {
-        let count = reader.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        if let Some(slice) = buffer.get(..count) {
-            hasher.update(slice);
-        }
-    }
-
+    read_chunks(path, buffer_size, |chunk| {
+        hasher.update(chunk);
+    })?;
     Ok(hasher.finalize().to_string())
 }
 
@@ -365,6 +411,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_buffer_size_does_not_change_the_hashes() {
+        let content: Vec<u8> = (0..10_007_u32).flat_map(u32::to_le_bytes).collect();
+        let (_temp_dir, file_path) = create_test_file(&content).unwrap();
+        let expected = calculate_all_hashes(&file_path).await.unwrap();
+        assert_eq!(
+            expected.blake3.as_deref(),
+            Some(blake3::hash(&content).to_string().as_str())
+        );
+
+        let length = content.len();
+        for buffer_size in [1, 7, 4096, 8193, length - 1, length, length + 1, 1 << 20] {
+            let config = HashConfig {
+                buffer_size,
+                ..Default::default()
+            };
+            let hashes = calculate_all_hashes_with_config(&file_path, &config)
+                .await
+                .unwrap();
+            assert_eq!(hashes.md5, expected.md5, "{buffer_size}");
+            assert_eq!(hashes.sha256, expected.sha256, "{buffer_size}");
+            assert_eq!(hashes.sha512, expected.sha512, "{buffer_size}");
+            assert_eq!(hashes.blake3, expected.blake3, "{buffer_size}");
+        }
+    }
+
+    #[tokio::test]
     async fn test_empty_file_hashes() {
         let content = b"";
         let (_temp_dir, file_path) = create_test_file(content).unwrap();
@@ -399,6 +471,74 @@ mod tests {
 
         let result = calculate_blake3(path, 8192);
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_all_hashes_report_missing_file() {
+        let (temp_dir, _file_path) = create_test_file(b"content").unwrap();
+        let missing = temp_dir.path().join("missing");
+
+        let result = calculate_all_hashes(&missing).await;
+        assert!(
+            matches!(&result, Err(HashError::Io(e)) if e.kind() == ErrorKind::NotFound),
+            "unexpected result: {result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_each_algorithm_reports_read_errors() {
+        // Opening or reading a directory as a file fails on every platform.
+        let temp_dir = TempDir::new().unwrap();
+
+        for enabled in 0..4 {
+            let config = HashConfig {
+                algorithms: HashAlgorithms {
+                    md5: enabled == 0,
+                    sha256: enabled == 1,
+                    sha512: enabled == 2,
+                    blake3: enabled == 3,
+                },
+                ..Default::default()
+            };
+
+            let result = calculate_all_hashes_with_config(temp_dir.path(), &config).await;
+            assert!(
+                matches!(&result, Err(HashError::Io(_))),
+                "unexpected result for algorithm {enabled}: {result:?}"
+            );
+        }
+    }
+
+    // 2 GiB, the most on a 32-bit system, can be available
+    #[cfg(target_pointer_width = "64")]
+    #[tokio::test]
+    async fn test_buffer_without_memory_is_an_error() {
+        let (_temp_dir, file_path) = create_test_file(b"not empty").unwrap();
+        let config = HashConfig {
+            buffer_size: isize::MAX.unsigned_abs(),
+            ..Default::default()
+        };
+
+        let result = calculate_all_hashes_with_config(&file_path, &config).await;
+        assert!(
+            matches!(&result, Err(HashError::Io(e)) if e.kind() == ErrorKind::OutOfMemory),
+            "unexpected result: {result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_zero_buffer_size_is_an_error() {
+        let (_temp_dir, file_path) = create_test_file(b"not empty").unwrap();
+        let config = HashConfig {
+            buffer_size: 0,
+            ..Default::default()
+        };
+
+        let result = calculate_all_hashes_with_config(&file_path, &config).await;
+        assert!(
+            matches!(&result, Err(HashError::Io(e)) if e.kind() == ErrorKind::InvalidInput),
+            "unexpected result: {result:?}"
+        );
     }
 
     #[tokio::test]

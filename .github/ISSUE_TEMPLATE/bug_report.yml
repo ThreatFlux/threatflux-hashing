@@ -24,9 +24,18 @@ body:
       label: Version
       description: What version of threatflux-hashing are you running?
       options:
-        - 1.7.0 (Latest)
+        - Latest release
         - main branch
-        - Other (please specify in description)
+        - Other (specify below)
+    validations:
+      required: true
+
+  - type: input
+    id: exact-version
+    attributes:
+      label: Exact version or commit
+      description: The threatflux-hashing version in your Cargo.lock, or the commit for the main branch
+      placeholder: 1.7.9
     validations:
       required: true
 
@@ -67,7 +76,7 @@ body:
       description: Please provide a minimal code sample that reproduces the issue
       render: rust
       placeholder: |
-        use threatflux_hashing::HashCalculator;
+        use threatflux_hashing::calculate_all_hashes;
         
         // Your code here
     validations:
@@ -84,7 +93,7 @@ body:
     id: terms
     attributes:
       label: Code of Conduct
-      description: By submitting this issue, you agree to follow our [Code of Conduct](https://example.com)
+      description: By submitting this issue, you agree to follow our [Code of Conduct](https://github.com/ThreatFlux/threatflux-hashing/blob/main/CODE_OF_CONDUCT.md)
       options:
         - label: I agree to follow this project's Code of Conduct
           required: true

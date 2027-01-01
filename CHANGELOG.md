@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `calculate_all_hashes` and `calculate_all_hashes_with_config` return
+  `HashError::Io` when the file cannot be opened or read. They used to return
+  `Ok` with the affected digests set to `None`, the same as for a disabled
+  algorithm. Code that treated `None` as "unreadable" must handle the error
+  instead.
+- `calculate_all_hashes_with_config` rejects a `buffer_size` of zero with
+  `HashError::Io` of kind `InvalidInput`. It used to return the digests of an
+  empty file, whatever the file held. A size above `isize::MAX` is rejected in the
+  same way; it caused a panic in the hashing task and still fixed the concurrency
+  limit of the process. If reserving the memory for a buffer fails, the result is a
+  `HashError::Io` of kind `OutOfMemory`. A system that grants more memory than it
+  has can still end the process when a large file fills the buffer.
+- `calculate_all_hashes_with_config` rejects a `max_concurrent_operations` of
+  zero, or above `tokio::sync::Semaphore::MAX_PERMITS`, in the same way. In the
+  first call of a process, zero made every hashing call wait forever, and a
+  value above the maximum caused a panic.
+- A hashing call that is dropped before it ends, as after a timeout, counts for the
+  concurrency limit until its file is read. Its reads went on in the background, so
+  more files than the limit could be read at the same time.
+
 ## [1.7.1] - 2026-10-06
 
 ### Changed

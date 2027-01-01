@@ -1,14 +1,13 @@
 //! # ThreatFlux Hashing
 //!
-//! A high-performance async file hashing library supporting MD5, SHA256, SHA512, and BLAKE3.
+//! An async file hashing library supporting MD5, SHA256, SHA512, and BLAKE3.
 //!
 //! ## Features
 //!
 //! - Async/await support with tokio
 //! - Concurrent hash calculation
-//! - Configurable buffer sizes and concurrency limits
+//! - Configurable buffer size and concurrency limit
 //! - Optional serde support
-//! - Zero-copy operations where possible
 //!
 //! ## Quick Start
 //!
@@ -45,11 +44,17 @@
 //!         buffer_size: 16384,  // 16KB buffer
 //!         max_concurrent_operations: 20,
 //!     };
-//!     
+//!
 //!     let hashes = calculate_all_hashes_with_config(Path::new("file.bin"), &config).await?;
 //!     Ok(())
 //! }
 //! ```
+//!
+//! ## Read errors
+//!
+//! Every function returns [`HashError::Io`] when an enabled algorithm cannot open
+//! or read the file.
+//! A digest is `None` in [`Hashes`] only when its algorithm was disabled.
 
 pub mod error;
 pub mod hasher;
