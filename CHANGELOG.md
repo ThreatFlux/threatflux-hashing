@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.10] - 2027-01-01
+
+### Changed
+
+- Raised the dependency requirement to `thiserror` 2.0.28. For development and tests,
+  `serde_json` is now 1.0.158.
+
 ### Fixed
 
 - `calculate_all_hashes` and `calculate_all_hashes_with_config` return
@@ -28,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A hashing call that is dropped before it ends, as after a timeout, counts for the
   concurrency limit until its file is read. Its reads went on in the background, so
   more files than the limit could be read at the same time.
+
+## [1.7.2 to 1.7.9]
+
+These releases have no entries here. The link in the heading lists their changes.
 
 ## [1.7.1] - 2026-10-06
 
@@ -73,6 +84,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - MD5, SHA-256, and SHA-512 output values remain unchanged.
 
-[Unreleased]: https://github.com/ThreatFlux/threatflux-hashing/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/ThreatFlux/threatflux-hashing/compare/v1.7.10...HEAD
+[1.7.10]: https://github.com/ThreatFlux/threatflux-hashing/compare/v1.7.9...v1.7.10
+[1.7.2 to 1.7.9]: https://github.com/ThreatFlux/threatflux-hashing/compare/v1.7.1...v1.7.9
 [1.7.1]: https://github.com/ThreatFlux/threatflux-hashing/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/ThreatFlux/threatflux-hashing/releases/tag/v1.7.0
