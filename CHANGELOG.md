@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.10] - 2027-01-01
+
+### Changed
+
+- Raised the dependency requirements to `thiserror` 2.0.28 and `serde_json` 1.0.158.
+
 ### Fixed
 
 - `calculate_all_hashes` and `calculate_all_hashes_with_config` return
@@ -73,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - MD5, SHA-256, and SHA-512 output values remain unchanged.
 
-[Unreleased]: https://github.com/ThreatFlux/threatflux-hashing/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/ThreatFlux/threatflux-hashing/compare/v1.7.10...HEAD
+[1.7.10]: https://github.com/ThreatFlux/threatflux-hashing/compare/v1.7.9...v1.7.10
 [1.7.1]: https://github.com/ThreatFlux/threatflux-hashing/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/ThreatFlux/threatflux-hashing/releases/tag/v1.7.0
