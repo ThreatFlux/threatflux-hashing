@@ -38,7 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.7.2 to 1.7.9]
 
-These releases have no entries here. The link in the heading lists their changes.
+These releases have no entries here. Their notes are on the
+[GitHub Releases page](https://github.com/ThreatFlux/threatflux-hashing/releases), and the
+link in the heading lists every change.
 
 ## [1.7.1] - 2026-10-06
 
