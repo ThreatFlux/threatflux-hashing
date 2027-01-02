@@ -38,11 +38,19 @@ release automation derives the next version from them: `fix:` produces a patch,
 The minimum supported Rust version is `rust-version` in `Cargo.toml` (1.95.0),
 and CI checks the crate against it.
 
-`./setup-dev-tools.sh --skip-system-deps` installs cargo-audit, cargo-deny,
-cargo-outdated and cargo-semver-checks, and copies `pre-commit-template` to
-`.git/hooks/pre-commit`. Add `--skip-precommit` to leave your hooks alone. The
-system packages the script can install (capstone and pkg-config) are for other
-ThreatFlux repositories; this crate does not need them.
+The crate needs no system libraries. The checks use two Cargo tools:
+
+```bash
+cargo install --locked cargo-audit cargo-deny
+```
+
+`pre-commit-template` is an optional Git hook. If you have no `pre-commit` hook yet,
+copy it from the repository root:
+
+```bash
+cp -n pre-commit-template .git/hooks/pre-commit
+chmod +x .git/hooks/pre-commit
+```
 
 The hook runs formatting, Clippy, tests, `cargo deny check` and a build, and
 rejects staged files over 10MB, `TODO`-style markers in staged Rust files and
