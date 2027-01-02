@@ -88,7 +88,8 @@ with cargo-semver-checks on pull requests, and tests on macOS and Windows.
 After CI and Security pass on `main`, the ThreatFlux auto-release workflow uses
 conventional commits since the last tag to determine the next version. When a
 release is due, it opens or updates a release pull request with the version
-bump. A code owner reviews the proposal before merge. After CI and Security
+bump, which also moves the `Unreleased` entries of `CHANGELOG.md` into a dated
+section. A code owner reviews the proposal before merge. After CI and Security
 pass on the merged release commit, the workflow publishes its tag and GitHub
 Release, also if `main` has moved on by then. If a check fails there, the Auto
 Release run names the version and fails, or only warns if both checks also
